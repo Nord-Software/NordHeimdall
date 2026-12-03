@@ -76,3 +76,10 @@ Heimdall provides a reusable transitional package builder
 and a signed package staging smoke test.
 
 See [development packaging](docs/PACKAGING.md).
+
+## Experimental deployment
+
+Heimdall includes an isolated generation deployment prototype
+for testing installation, activation and rollback.
+
+See [experimental deployment](docs/DEPLOYMENT.md).

@@ -10,7 +10,7 @@ git diff --quiet HEAD -- \
     heimdall.py release_manifest.py staging.py
 
 REVISION="$(git rev-parse --short=12 HEAD)"
-VERSION="0.3.0~dev+git${REVISION}"
+VERSION="0.4.0~dev+git${REVISION}"
 
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT

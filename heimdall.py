@@ -10,7 +10,7 @@ from release_manifest import verify_release
 from staging import stage_release
 
 
-VERSION = "0.3.0-dev"
+VERSION = "0.4.0-dev"
 
 SPACES = {
     "user": "/UserSpace",
@@ -139,6 +139,7 @@ def update_plan(inventory, candidate):
 
 def main():
     parser = argparse.ArgumentParser(prog="heimdall")
+    parser.add_argument("--version", action="version", version=VERSION)
     commands = parser.add_subparsers(dest="command", required=True)
 
     commands.add_parser("status")
