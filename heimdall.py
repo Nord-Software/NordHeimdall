@@ -6,8 +6,10 @@ import platform
 import subprocess
 from pathlib import Path
 
+from release_manifest import verify_release
 
-VERSION = "0.1.0-dev"
+
+VERSION = "0.2.0-dev"
 
 SPACES = {
     "user": "/UserSpace",
@@ -142,6 +144,12 @@ def main():
     plan = commands.add_parser("plan")
     plan.add_argument("composition", type=Path)
 
+    verify = commands.add_parser("verify-release")
+    verify.add_argument("composition", type=Path)
+    verify.add_argument("--signature", type=Path, required=True)
+    verify.add_argument("--public-key", type=Path, required=True)
+    verify.add_argument("--artifacts", type=Path, required=True)
+
     args = parser.parse_args()
 
     try:
@@ -149,6 +157,15 @@ def main():
 
         if args.command == "status":
             result = inventory
+        elif args.command == "verify-release":
+            result = verify_release(
+                inventory,
+                args.composition,
+                args.signature,
+                args.public_key,
+                args.artifacts,
+                TRACKED_PACKAGES,
+            )
         else:
             candidate = json.loads(args.composition.read_text())
 

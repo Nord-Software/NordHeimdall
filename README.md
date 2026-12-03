@@ -16,8 +16,8 @@ without requiring reinstallation from an ISO.
 
 ## Development milestones
 
-- [ ] System inventory and update planning.
-- [ ] Versioned NordOS release manifests.
+- [x] System inventory and update planning.
+- [x] Versioned development release manifests.
 - [ ] Authenticated update discovery and artifact verification.
 - [ ] Transactional update staging.
 - [ ] System activation and recovery.
@@ -49,3 +49,13 @@ The implementation must preserve User Space, native runtime
 independence and compatibility subsystem boundaries.
 
 Implementation technologies remain subject to evaluation.
+
+## Authenticated release verification
+
+Heimdall supports local signed release manifests and artifact
+verification. See [the development manifest specification]
+(docs/RELEASE-MANIFEST.md).
+
+Production release discovery and trust management remain
+under development. No command authorizes or performs a
+system update yet.
