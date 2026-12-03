@@ -1,0 +1,9 @@
+{
+    "formatVersion": 1,
+    "product": "NordOS",
+    "release": "development-planning-example",
+    "architecture": "x86_64",
+    "packages": {
+        "nord-write": "0.4.1+git3b41d6b76994+nordos1"
+    }
+}

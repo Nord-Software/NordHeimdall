@@ -1,0 +1,51 @@
+# Heimdall: The Nord System Maintenance Service
+
+Heimdall maintains the integrity, compatibility and continuity
+of NordOS.
+
+It coordinates system updates, maintenance, deployment and recovery
+according to the Nord Platform Contract.
+
+## Implementation priority
+
+Heimdall is the first implementation priority of the new Nord
+distribution infrastructure.
+
+The initial objective is to update an existing NordOS installation
+without requiring reinstallation from an ISO.
+
+## Development milestones
+
+- [ ] System inventory and update planning.
+- [ ] Versioned NordOS release manifests.
+- [ ] Authenticated update discovery and artifact verification.
+- [ ] Transactional update staging.
+- [ ] System activation and recovery.
+- [ ] Nord Settings integration.
+- [ ] Shared deployment infrastructure with Nord Installer.
+
+## Current prototype
+
+The initial implementation provides read-only system inventory
+and local candidate update planning.
+
+It queries existing Debian package metadata as a transitional
+inventory backend. It does not invoke APT, install packages,
+modify the system or authorize an update.
+
+Candidate manifests are untrusted planning inputs.
+
+## Development
+
+    ./heimdall status
+    ./heimdall plan example-composition.json
+    python3 -m unittest discover -s tests -v
+
+## Architecture
+
+See the [Heimdall architecture specification](https://github.com/serjykalstryke/NordOS/blob/main/docs/architecture/HEIMDALL.md).
+
+The implementation must preserve User Space, native runtime
+independence and compatibility subsystem boundaries.
+
+Implementation technologies remain subject to evaluation.
