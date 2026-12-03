@@ -59,3 +59,13 @@ verification. See [the development manifest specification]
 Production release discovery and trust management remain
 under development. No command authorizes or performs a
 system update yet.
+
+## Transaction staging
+
+Heimdall can stage signed maintenance packages without
+installing them.
+
+See [transaction staging](docs/STAGING.md).
+
+The current prototype supports transitional Debian archives
+and validates their internal package metadata.

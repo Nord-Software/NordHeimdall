@@ -6,6 +6,7 @@ import unittest
 
 from pathlib import Path
 from release_manifest import verify_release
+from staging import stage_release
 
 
 class ReleaseTests(unittest.TestCase):
@@ -158,6 +159,116 @@ class ReleaseTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             self.verify()
+
+
+    def prepare_deb(self, package="nord-desktop-native"):
+        source = self.root / "package"
+        control = source / "DEBIAN"
+        control.mkdir(parents=True)
+
+        control.chmod(0o755)
+
+        fields = [
+            f"Package: {package}",
+            "Version: 2.0",
+            "Architecture: amd64",
+            "Maintainer: Nord Test <test@example.invalid>",
+            "Description: Heimdall staging fixture",
+        ]
+
+        (control / "control").write_text(
+            chr(10).join(fields) + chr(10)
+        )
+
+        self.artifact = self.root / "test-package.deb"
+
+        subprocess.run(
+            [
+                "dpkg-deb", "--build", "--root-owner-group",
+                str(source), str(self.artifact),
+            ],
+            check=True,
+            capture_output=False,
+        )
+
+        data = self.artifact.read_bytes()
+
+        self.candidate["packages"]["nord-desktop-native"].update({
+            "artifact": self.artifact.name,
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        })
+
+        self.staging_root = self.root / "staging"
+        self.staging_root.mkdir(mode=0o700)
+
+        self.sign()
+
+    def stage(self):
+        return stage_release(
+            self.inventory,
+            self.manifest,
+            self.signature,
+            self.public,
+            self.root,
+            self.staging_root,
+            {"nord-desktop-native"},
+        )
+
+    def test_stage_valid_package(self):
+        self.prepare_deb()
+
+        result = self.stage()
+
+        self.assertEqual(result["state"], "staged")
+        self.assertTrue(result["metadataVerified"])
+        self.assertFalse(result["executionAuthorized"])
+
+        destination = Path(result["directory"])
+
+        self.assertTrue((destination / "receipt.json").is_file())
+
+        self.assertEqual(
+            (destination / "artifacts" / self.artifact.name).read_bytes(),
+            self.artifact.read_bytes(),
+        )
+
+    def test_stage_wrong_internal_identity(self):
+        self.prepare_deb(package="wrong-package")
+
+        with self.assertRaises(ValueError):
+            self.stage()
+
+        self.assertEqual(list(self.staging_root.iterdir()), [])
+
+    def test_stage_modified_package(self):
+        self.prepare_deb()
+        self.artifact.write_bytes(b"modified")
+
+        with self.assertRaises(ValueError):
+            self.stage()
+
+        self.assertEqual(list(self.staging_root.iterdir()), [])
+
+    def test_stage_insecure_directory(self):
+        self.prepare_deb()
+        self.staging_root.chmod(0o777)
+
+        with self.assertRaises(ValueError):
+            self.stage()
+
+    def test_stage_multiple_transactions(self):
+        self.prepare_deb()
+
+        first = self.stage()
+        second = self.stage()
+
+        self.assertNotEqual(
+            first["transaction"],
+            second["transaction"],
+        )
+
+        self.assertEqual(len(list(self.staging_root.iterdir())), 2)
 
 
 if __name__ == "__main__":

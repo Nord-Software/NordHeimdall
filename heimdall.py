@@ -7,9 +7,10 @@ import subprocess
 from pathlib import Path
 
 from release_manifest import verify_release
+from staging import stage_release
 
 
-VERSION = "0.2.0-dev"
+VERSION = "0.3.0-dev"
 
 SPACES = {
     "user": "/UserSpace",
@@ -29,6 +30,7 @@ TRACKED_PACKAGES = {
     "cutefish-terminal",
     "cutefish-app-center",
     "xdg-desktop-portal-cutefish",
+    "nord-heimdall",
     "nord-desktop-native",
     "nord-installer",
     "nord-toolkit-sdk",
@@ -150,6 +152,13 @@ def main():
     verify.add_argument("--public-key", type=Path, required=True)
     verify.add_argument("--artifacts", type=Path, required=True)
 
+    stage = commands.add_parser("stage-release")
+    stage.add_argument("composition", type=Path)
+    stage.add_argument("--signature", type=Path, required=True)
+    stage.add_argument("--public-key", type=Path, required=True)
+    stage.add_argument("--artifacts", type=Path, required=True)
+    stage.add_argument("--staging-root", type=Path, required=True)
+
     args = parser.parse_args()
 
     try:
@@ -157,6 +166,16 @@ def main():
 
         if args.command == "status":
             result = inventory
+        elif args.command == "stage-release":
+            result = stage_release(
+                inventory,
+                args.composition,
+                args.signature,
+                args.public_key,
+                args.artifacts,
+                args.staging_root,
+                TRACKED_PACKAGES,
+            )
         elif args.command == "verify-release":
             result = verify_release(
                 inventory,
