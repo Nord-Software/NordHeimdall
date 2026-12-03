@@ -69,3 +69,10 @@ See [transaction staging](docs/STAGING.md).
 
 The current prototype supports transitional Debian archives
 and validates their internal package metadata.
+
+## Development packaging
+
+Heimdall provides a reusable transitional package builder
+and a signed package staging smoke test.
+
+See [development packaging](docs/PACKAGING.md).

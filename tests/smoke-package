@@ -1,0 +1,142 @@
+#!/bin/bash
+set -Eeuo pipefail
+
+PACKAGE="$(realpath "${1:?Specify Heimdall package}")"
+
+cd "$(dirname "$0")/.."
+
+ROOT="$(mktemp -d)"
+trap 'rm -rf "$ROOT"' EXIT
+
+mkdir -m 0700 \
+    "$ROOT/artifacts" \
+    "$ROOT/staging" \
+    "$ROOT/extracted"
+
+cp "$PACKAGE" "$ROOT/artifacts/"
+
+echo "=== INSPECT PACKAGE ==="
+
+dpkg-deb --info "$PACKAGE"
+dpkg-deb --contents "$PACKAGE"
+
+echo "=== TEST PACKAGED IMPLEMENTATION ==="
+
+dpkg-deb -x "$PACKAGE" "$ROOT/extracted"
+
+SERVICE="$ROOT/extracted/ApplicationSpace/NordOS/System/Services/Heimdall"
+
+python3 -E -s -B "$SERVICE/heimdall.py" status
+
+echo "=== GENERATE TEMPORARY DEVELOPMENT KEY ==="
+
+openssl genpkey \
+    -algorithm ED25519 \
+    -out "$ROOT/private.pem"
+
+openssl pkey \
+    -in "$ROOT/private.pem" \
+    -pubout \
+    -out "$ROOT/public.pem"
+
+echo "=== CAPTURE INSTALLED BASELINE ==="
+
+./heimdall status > "$ROOT/inventory.json"
+
+echo "=== CREATE DEVELOPMENT COMPOSITION ==="
+
+python3 - "$ROOT" "$PACKAGE" <<'PY'
+import hashlib
+import json
+import subprocess
+import sys
+
+from pathlib import Path
+
+root = Path(sys.argv[1])
+package = Path(sys.argv[2])
+
+inventory = json.loads(
+    (root / "inventory.json").read_text()
+)
+
+def field(name):
+    return subprocess.check_output(
+        ["dpkg-deb", "--field", str(package), name],
+        text=True,
+    ).strip()
+
+identity = field("Package")
+version = field("Version")
+
+assert identity == "nord-heimdall"
+
+manifest = {
+    "formatVersion": 2,
+    "platformContract": 1,
+    "product": "NordOS",
+    "architecture": inventory["architecture"],
+    "release": f"heimdall-development-{version}",
+    "packages": {
+        identity: {
+            "fromVersion": inventory["packages"].get(identity),
+            "version": version,
+            "artifact": package.name,
+            "size": package.stat().st_size,
+            "sha256": hashlib.sha256(
+                package.read_bytes()
+            ).hexdigest(),
+        },
+    },
+}
+
+(root / "composition.json").write_text(
+    json.dumps(manifest, indent=2)
+)
+
+print(json.dumps(manifest, indent=2))
+PY
+
+echo "=== SIGN DEVELOPMENT COMPOSITION ==="
+
+openssl pkeyutl \
+    -sign \
+    -inkey "$ROOT/private.pem" \
+    -rawin \
+    -in "$ROOT/composition.json" \
+    -out "$ROOT/composition.sig"
+
+echo "=== STAGE REAL HEIMDALL PACKAGE ==="
+
+./heimdall stage-release "$ROOT/composition.json" \
+    --signature "$ROOT/composition.sig" \
+    --public-key "$ROOT/public.pem" \
+    --artifacts "$ROOT/artifacts" \
+    --staging-root "$ROOT/staging" \
+    > "$ROOT/result.json"
+
+cat "$ROOT/result.json"
+
+python3 - "$ROOT/result.json" <<'PY'
+import json
+import sys
+
+from pathlib import Path
+
+result = json.loads(
+    Path(sys.argv[1]).read_text()
+)
+
+assert result["state"] == "staged"
+assert result["artifactsVerified"] is True
+assert result["metadataVerified"] is True
+assert result["executionAuthorized"] is False
+
+assert result["packages"][0]["package"] == "nord-heimdall"
+
+receipt = Path(result["directory"]) / "receipt.json"
+
+assert receipt.is_file()
+
+print("PASS: Real Heimdall package successfully staged.")
+PY

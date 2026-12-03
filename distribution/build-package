@@ -1,0 +1,63 @@
+#!/bin/bash
+set -Eeuo pipefail
+
+cd "$(dirname "$0")/.."
+
+OUT="$(realpath -m "${1:?Specify output directory}")"
+mkdir -p "$OUT"
+
+git diff --quiet HEAD -- \
+    heimdall.py release_manifest.py staging.py
+
+REVISION="$(git rev-parse --short=12 HEAD)"
+VERSION="0.3.0~dev+git${REVISION}"
+
+ROOT="$(mktemp -d)"
+trap 'rm -rf "$ROOT"' EXIT
+
+SERVICE="/ApplicationSpace/NordOS/System/Services/Heimdall"
+
+install -d -m 0755 \
+    "$ROOT/DEBIAN" \
+    "$ROOT$SERVICE" \
+    "$ROOT/usr/bin"
+
+for file in heimdall.py release_manifest.py staging.py; do
+    install -m 0644 "$file" "$ROOT$SERVICE/$file"
+done
+
+cat > "$ROOT/usr/bin/heimdall" <<'EOF'
+#!/bin/sh
+exec /usr/bin/python3 -E -s -B \
+    /ApplicationSpace/NordOS/System/Services/Heimdall/heimdall.py "$@"
+EOF
+
+chmod 0755 "$ROOT/usr/bin/heimdall"
+
+cat > "$ROOT/DEBIAN/control" <<EOF
+Package: nord-heimdall
+Version: $VERSION
+Architecture: all
+Maintainer: Nord Software
+Section: admin
+Priority: optional
+Depends: python3 (>= 3.10), openssl, dpkg
+Description: Heimdall Nord system maintenance service
+ Native NordOS maintenance inventory, release verification
+ and isolated transaction staging infrastructure.
+EOF
+
+PACKAGE="$OUT/nord-heimdall_${VERSION}_all.deb"
+
+test ! -e "$PACKAGE"
+
+dpkg-deb --build --root-owner-group \
+    "$ROOT" "$PACKAGE"
+
+(
+    cd "$OUT"
+    sha256sum "$(basename "$PACKAGE")" \
+        > "$(basename "$PACKAGE").sha256"
+)
+
+echo "Package: $PACKAGE"
