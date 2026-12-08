@@ -20,6 +20,16 @@ SPACES = {
 
 # Transitional package identities, not permanent Nord identities.
 TRACKED_PACKAGES = {
+    "nordos-foundation",
+    "nord-compositor",
+    "nord-framework",
+    "nord-toolkit",
+    "nord-display-manager",
+    "nord-desktop-portal",
+    "nord-settings",
+    "nord-files",
+    "nord-terminal",
+    "nord-software-center",
     "cutefish-compositor",
     "cutefish-core",
     "cutefish-dm",
@@ -39,37 +49,53 @@ TRACKED_PACKAGES = {
 }
 
 
-def installed_packages():
-    result = subprocess.run(
-        [
-            "dpkg-query",
-            "-W",
-            "-f=${Package}\t${Version}\t${Status}\n",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+COMPOSITION_PATH = Path(
+    "/ApplicationSpace/NordOS/System/Resources/composition.json"
+)
 
-    packages = {}
 
-    for line in result.stdout.splitlines():
-        name, version, status = line.split("\t", 2)
+def installed_packages(composition_path=None):
+    path = COMPOSITION_PATH if composition_path is None else Path(composition_path)
 
-        if (
-            name in TRACKED_PACKAGES
-            and status == "install ok installed"
-        ):
-            packages[name] = version
+    composition = json.loads(path.read_text())
 
-    return packages
+    if not isinstance(composition, dict):
+        raise ValueError("Invalid installed composition")
+
+    if composition.get("formatVersion") != 1:
+        raise ValueError("Unsupported installed composition format")
+
+    if composition.get("product") != "NordOS":
+        raise ValueError("Incorrect installed product")
+
+    if composition.get("architecture") != platform.machine():
+        raise ValueError("Incompatible installed architecture")
+
+    release = composition.get("release")
+
+    if not isinstance(release, str) or not release.strip():
+        raise ValueError("Missing installed release identity")
+
+    packages = composition.get("packages")
+
+    if not isinstance(packages, dict) or not packages:
+        raise ValueError("Invalid installed component mapping")
+
+    for name, version in packages.items():
+        if name not in TRACKED_PACKAGES:
+            raise ValueError(f"Unknown installed component: {name}")
+
+        if not isinstance(version, str) or not version.strip():
+            raise ValueError(f"Invalid installed version: {name}")
+
+    return dict(packages)
 
 
 def system_inventory():
     return {
         "heimdallVersion": VERSION,
         "mode": "read-only",
-        "inventoryBackend": "dpkg-query",
+        "inventoryBackend": "nord-composition",
         "architecture": platform.machine(),
         "kernel": platform.release(),
         "spaces": {

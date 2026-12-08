@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import tarfile
 
 from pathlib import Path
 
@@ -13,13 +14,30 @@ sys.path.insert(
 
 from sandbox_deployment import SandboxDeployment
 from staging import stage_release
+from native_artifact import inspect_native
 
 
 def field(package, name):
-    return subprocess.check_output(
-        ["dpkg-deb", "--field", str(package), name],
-        text=True,
-    ).strip()
+    fields = {
+        "Package": "package",
+        "Version": "version",
+        "Architecture": "architecture",
+    }
+
+    with tarfile.open(package, mode="r:") as archive:
+        with archive.extractfile("metadata.json") as stream:
+            metadata = json.load(stream)
+
+    inspect_native(
+        package,
+        {
+            "package": metadata["package"],
+            "target": metadata["version"],
+        },
+        "x86_64",
+    )
+
+    return metadata[fields[name]]
 
 
 def prepare_transaction(
@@ -93,13 +111,8 @@ def main():
     old_version = field(old_package, "Version")
     new_version = field(new_package, "Version")
 
-    subprocess.run(
-        [
-            "dpkg", "--compare-versions",
-            new_version, "gt", old_version,
-        ],
-        check=True,
-    )
+    if old_version == new_version:
+        raise ValueError("Distinct generation versions required")
 
     sandbox = SandboxDeployment()
 

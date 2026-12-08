@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Construct a native Heimdall development artifact."""
+
+import io
+import json
+import sys
+import tarfile
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from native_artifact import inspect_native
+
+output = Path(sys.argv[1]).resolve()
+version = sys.argv[2]
+
+output.mkdir(parents=True, exist_ok=True)
+
+if not version or any(
+    character not in
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.+-"
+    for character in version
+):
+    raise ValueError("Invalid version")
+
+destination = output / f"nord-heimdall-{version}.nordpkg"
+
+service = "ApplicationSpace/NordOS/System/Services/Heimdall"
+
+metadata = {
+    "formatVersion": 1,
+    "package": "nord-heimdall",
+    "version": version,
+    "architecture": "all",
+}
+
+def add_file(archive, name, data, mode):
+    member = tarfile.TarInfo(name)
+    member.size = len(data)
+    member.mode = mode
+    member.uid = 0
+    member.gid = 0
+    member.mtime = 0
+    archive.addfile(member, io.BytesIO(data))
+
+with tarfile.open(destination, "x", format=tarfile.USTAR_FORMAT) as archive:
+    add_file(
+        archive,
+        "metadata.json",
+        json.dumps(metadata, sort_keys=True).encode(),
+        0o644,
+    )
+
+    for filename in (
+        "heimdall.py",
+        "release_manifest.py",
+        "staging.py",
+        "native_artifact.py",
+    ):
+        add_file(
+            archive,
+            f"payload/{service}/{filename}",
+            (ROOT / filename).read_bytes(),
+            0o644,
+        )
+
+    launcher = (
+        "#!/bin/sh\n"
+        "exec /usr/bin/python3 -E -s -B "
+        f'/{service}/heimdall.py "$@"\n'
+    )
+
+    add_file(
+        archive,
+        "payload/usr/bin/heimdall",
+        launcher.encode(),
+        0o755,
+    )
+
+inspect_native(
+    destination,
+    {"package": "nord-heimdall", "target": version},
+    "x86_64",
+)
+
+print(destination)

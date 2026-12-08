@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 from release_manifest import verify_release
+from native_artifact import inspect_native
 
 
 def copy_regular(source, destination, maximum):
@@ -80,6 +81,16 @@ def inspect_deb(path, package, architecture):
         expected_arch, "all"
     }:
         raise ValueError("Internal package architecture mismatch")
+
+
+def inspect_artifact(path, package, architecture):
+    if path.suffix == ".nordpkg":
+        return inspect_native(path, package, architecture)
+
+    if path.suffix == ".deb":
+        return inspect_deb(path, package, architecture)
+
+    raise ValueError("Unsupported deployment artifact format")
 
 
 def sync_directory(path):
@@ -159,11 +170,25 @@ def stage_release(
         )
 
         for package in plan["packages"]:
-            inspect_deb(
+            inspect_artifact(
                 payload / package["artifact"],
                 package,
                 inventory["architecture"],
             )
+
+        formats = {
+            Path(package["artifact"]).suffix
+            for package in plan["packages"]
+        }
+
+        if len(formats) != 1:
+            raise ValueError("Mixed artifact formats are unsupported")
+
+        backend = (
+            "nord-native"
+            if formats == {".nordpkg"}
+            else "transitional-deb"
+        )
 
         transaction = uuid.uuid4().hex
 
@@ -172,7 +197,7 @@ def stage_release(
             "transaction": transaction,
             "state": "staged",
             "release": plan["release"],
-            "backend": "transitional-deb",
+            "backend": backend,
             "verificationKeySource": "caller-supplied",
             "artifactsVerified": True,
             "metadataVerified": True,

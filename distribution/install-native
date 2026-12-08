@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="$(realpath -e "${1:?Target rootfs required}")"
+SOURCE="$(cd "$(dirname "$0")/.." && pwd)"
+
+test "$ROOT" != "/"
+test -x "$ROOT/usr/bin/python3"
+test -d "$ROOT/ApplicationSpace/NordOS/System/Services"
+
+SERVICE="/ApplicationSpace/NordOS/System/Services/Heimdall"
+
+install -d -m755 "$ROOT$SERVICE"
+install -d -m755 "$ROOT/usr/bin"
+
+for file in \
+    heimdall.py \
+    release_manifest.py \
+    staging.py \
+    native_artifact.py
+do
+    install -m644 \
+        "$SOURCE/$file" \
+        "$ROOT$SERVICE/$file"
+done
+
+cat > "$ROOT/usr/bin/heimdall" <<'EOF'
+#!/bin/sh
+exec /usr/bin/python3 -E -s -B \
+    /ApplicationSpace/NordOS/System/Services/Heimdall/heimdall.py "$@"
+EOF
+
+chmod 755 "$ROOT/usr/bin/heimdall"
+
+echo "Heimdall installed into target filesystem."

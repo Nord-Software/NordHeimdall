@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 
 from release_manifest import verify_release
-from staging import inspect_deb, sync_directory
+from staging import inspect_artifact, sync_directory
 
 
 IDENTITY = "nord-heimdall"
@@ -25,6 +25,7 @@ EXPECTED_FILES = {
     str(SERVICE / "heimdall.py"),
     str(SERVICE / "release_manifest.py"),
     str(SERVICE / "staging.py"),
+    str(SERVICE / "native_artifact.py"),
     "usr/bin/heimdall",
 }
 
@@ -89,75 +90,61 @@ class SandboxDeployment:
             temporary.unlink(missing_ok=True)
 
     def extract_payload(self, artifact, destination):
-        # Extract only explicitly permitted Heimdall files.
-        # Debian maintainer scripts are never executed.
-
-        permitted_directories = {"."}
-
-        for filename in EXPECTED_FILES:
-            permitted_directories.update(
-                str(parent)
-                for parent in PurePosixPath(filename).parents
-            )
+        # Native development artifacts only.
+        if artifact.suffix != ".nordpkg":
+            raise ValueError("Native artifact required")
 
         seen = set()
 
-        with tempfile.TemporaryFile() as archive:
-            subprocess.run(
-                ["dpkg-deb", "--fsys-tarfile", str(artifact)],
-                stdout=archive,
-                check=True,
-            )
+        with tarfile.open(artifact, mode="r:") as package:
+            for member in package:
+                if member.name == "metadata.json":
+                    continue
 
-            archive.seek(0)
+                relative = PurePosixPath(member.name)
 
-            with tarfile.open(
-                fileobj=archive, mode="r:"
-            ) as package:
+                if (
+                    relative.is_absolute()
+                    or ".." in relative.parts
+                    or not relative.parts
+                    or relative.parts[0] != "payload"
+                ):
+                    raise ValueError("Unsafe payload path")
 
-                for member in package:
-                    path = PurePosixPath(member.name)
+                if member.isdir():
+                    continue
 
-                    if path.is_absolute() or ".." in path.parts:
-                        raise ValueError("Unsafe payload path")
+                name = str(PurePosixPath(*relative.parts[1:]))
 
-                    name = str(path)
-
-                    if member.isdir():
-                        if name not in permitted_directories:
-                            raise ValueError(
-                                f"Unexpected directory: {name}"
-                            )
-
-                        continue
-
-                    if (
-                        not member.isfile()
-                        or name not in EXPECTED_FILES
-                        or name in seen
-                        or member.size > 8 * 1024 * 1024
-                    ):
-                        raise ValueError(
-                            f"Unexpected payload entry: {name}"
-                        )
-
-                    target = destination / name
-                    target.parent.mkdir(
-                        parents=True, exist_ok=True
+                if (
+                    not member.isfile()
+                    or member.issparse()
+                    or name not in EXPECTED_FILES
+                    or name in seen
+                    or member.size < 0
+                    or member.size > 8 * 1024 * 1024
+                ):
+                    raise ValueError(
+                        f"Unexpected payload entry: {name}"
                     )
 
-                    with package.extractfile(member) as source:
-                        with target.open("xb") as output:
-                            shutil.copyfileobj(source, output)
-                            output.flush()
-                            os.fsync(output.fileno())
+                target = destination / name
+                target.parent.mkdir(
+                    parents=True, exist_ok=True
+                )
 
-                    target.chmod(
-                        0o755 if name == "usr/bin/heimdall"
-                        else 0o644
-                    )
+                with package.extractfile(member) as input_file:
+                    with target.open("xb") as output:
+                        shutil.copyfileobj(input_file, output)
+                        output.flush()
+                        os.fsync(output.fileno())
 
-                    seen.add(name)
+                target.chmod(
+                    0o755 if name == "usr/bin/heimdall"
+                    else 0o644
+                )
+
+                seen.add(name)
 
         if seen != EXPECTED_FILES:
             raise ValueError("Incomplete Heimdall payload")
@@ -225,7 +212,7 @@ class SandboxDeployment:
             transaction / "artifacts" / package["artifact"]
         )
 
-        inspect_deb(
+        inspect_artifact(
             artifact, package, inventory["architecture"]
         )
 
