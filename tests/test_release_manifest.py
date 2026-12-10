@@ -1,5 +1,6 @@
 import hashlib
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -162,6 +163,11 @@ class ReleaseTests(unittest.TestCase):
 
 
     def prepare_deb(self, package="nord-desktop-native"):
+        if shutil.which("dpkg-deb") is None:
+            self.skipTest(
+                "Legacy Debian compatibility requires dpkg-deb."
+            )
+
         source = self.root / "package"
         control = source / "DEBIAN"
         control.mkdir(parents=True)

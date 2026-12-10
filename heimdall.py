@@ -2,7 +2,10 @@
 
 import argparse
 import json
+import os
 import platform
+import pwd
+import re
 import subprocess
 from pathlib import Path
 
@@ -163,12 +166,181 @@ def update_plan(inventory, candidate):
     }
 
 
+# User-session application management.
+# Never invoke this client through a privileged installer.
+
+USER_API_LOCATIONS = (
+    Path("/usr/bin/nord-user-api"),
+    Path("/usr/local/bin/nord-user-api"),
+)
+
+APPLICATION_IDENTIFIER = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
+)
+
+
+def assert_user_session():
+    uid = os.geteuid()
+
+    if uid == 0:
+        raise ValueError(
+            "Application management requires a user session."
+        )
+
+    try:
+        account = pwd.getpwuid(uid).pw_name
+    except KeyError as error:
+        raise ValueError(
+            "Unknown user-session identity."
+        ) from error
+
+    if account in ("nord-install", "nord-payload"):
+        raise ValueError(
+            "Installation identities cannot manage User Space."
+        )
+
+
+def user_api_request(operation, application=None):
+    """Communicate with the User API as the current user."""
+
+    assert_user_session()
+
+    if operation not in (
+        "applications.discover",
+        "applications.provision"
+    ):
+        raise ValueError("Unsupported application operation.")
+
+    request = {
+        "version": 1,
+        "operation": operation,
+    }
+
+    if operation == "applications.provision":
+        if (
+            not isinstance(application, str)
+            or not APPLICATION_IDENTIFIER.fullmatch(application)
+        ):
+            raise ValueError("Invalid application identity.")
+
+        request["application"] = application
+
+    elif application is not None:
+        raise ValueError("Unexpected application identity.")
+
+    executable = next(
+        (
+            path for path in USER_API_LOCATIONS
+            if path.is_file() and os.access(path, os.X_OK)
+        ),
+        None
+    )
+
+    if executable is None:
+        raise ValueError("Nord User API is not installed.")
+
+    process = subprocess.run(
+        [str(executable), "request"],
+        input=json.dumps(request),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    try:
+        response = json.loads(process.stdout)
+    except (ValueError, TypeError) as error:
+        raise ValueError(
+            "Invalid response from Nord User API."
+        ) from error
+
+    if (
+        not isinstance(response, dict)
+        or type(response.get("version")) is not int
+        or response["version"] != 1
+        or type(response.get("ok")) is not bool
+    ):
+        raise ValueError(
+            "Incompatible Nord User API response."
+        )
+
+    if process.returncode != 0 or not response["ok"]:
+        message = response.get("error")
+
+        if not isinstance(message, str):
+            message = "User API request failed."
+
+        raise ValueError(message)
+
+    if "result" not in response:
+        raise ValueError("Missing User API result.")
+
+    return response["result"]
+
+
+def discover_applications():
+    """Retrieve applications exposed to the current user."""
+
+    result = user_api_request("applications.discover")
+
+    if not isinstance(result, list):
+        raise ValueError("Invalid application catalog.")
+
+    identifiers = set()
+
+    for app in result:
+        if not isinstance(app, dict):
+            raise ValueError("Invalid application record.")
+
+        identifier = app.get("id")
+
+        if (
+            not isinstance(identifier, str)
+            or not APPLICATION_IDENTIFIER.fullmatch(identifier)
+            or identifier in identifiers
+            or not isinstance(app.get("name"), str)
+            or app.get("status") != "installed"
+            or type(app.get("runtime_available")) is not bool
+        ):
+            raise ValueError("Invalid application record.")
+
+        identifiers.add(identifier)
+
+    return result
+
+
+def provision_application(application):
+    """Expose an existing installation to the current user."""
+
+    result = user_api_request(
+        "applications.provision",
+        application
+    )
+
+    if (
+        not isinstance(result, dict)
+        or result.get("application") != application
+        or result.get("status") not in (
+            "provisioned",
+            "already_registered"
+        )
+    ):
+        raise ValueError("Invalid provisioning result.")
+
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(prog="heimdall")
     parser.add_argument("--version", action="version", version=VERSION)
     commands = parser.add_subparsers(dest="command", required=True)
 
     commands.add_parser("status")
+    commands.add_parser("applications")
+
+    provision = commands.add_parser("provision-application")
+    provision.add_argument("application")
 
     plan = commands.add_parser("plan")
     plan.add_argument("composition", type=Path)
@@ -189,6 +361,19 @@ def main():
     args = parser.parse_args()
 
     try:
+        if args.command == "applications":
+            print(json.dumps(
+                discover_applications(), indent=2
+            ))
+            return 0
+
+        if args.command == "provision-application":
+            print(json.dumps(
+                provision_application(args.application),
+                indent=2
+            ))
+            return 0
+
         inventory = system_inventory()
 
         if args.command == "status":
