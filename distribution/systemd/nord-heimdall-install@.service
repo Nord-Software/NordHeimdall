@@ -1,0 +1,19 @@
+[Unit]
+Description=NordOS authenticated installation request
+
+[Service]
+Type=exec
+User=root
+ExecStart=/usr/bin/python3 -I -B /ApplicationSpace/NordOS/System/Services/Heimdall/installation_requests.py serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=15
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/ApplicationSpace/NordOS/System/Services/Heimdall/Requests

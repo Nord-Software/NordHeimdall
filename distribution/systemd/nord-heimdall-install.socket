@@ -1,0 +1,14 @@
+[Unit]
+Description=NordOS application installation requests
+
+[Socket]
+ListenStream=/run/nord-heimdall/install.sock
+SocketUser=root
+SocketGroup=nord-app-request
+SocketMode=0660
+DirectoryMode=0755
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

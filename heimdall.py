@@ -11,6 +11,12 @@ from pathlib import Path
 
 from release_manifest import verify_release
 from staging import stage_release
+from system_installation import install_application
+from request_review import review_request
+from installation_requests import (
+    pending_requests,
+    request_installation,
+)
 
 
 VERSION = "0.4.0-dev"
@@ -334,10 +340,32 @@ def provision_application(application):
 def main():
     parser = argparse.ArgumentParser(prog="heimdall")
     parser.add_argument("--version", action="version", version=VERSION)
+    parser.add_argument(
+        "--graphical-consent",
+        action="store_true",
+        help="Request graphical consent during administrative review",
+    )
+
     commands = parser.add_subparsers(dest="command", required=True)
 
     commands.add_parser("status")
     commands.add_parser("applications")
+    requests = commands.add_parser("installation-requests")
+    requests.add_argument("--all", action="store_true")
+
+    review = commands.add_parser("review-installation-request")
+    review.add_argument("request")
+
+    deny = commands.add_parser("deny-installation-request")
+    deny.add_argument("request")
+
+    request = commands.add_parser("request-installation")
+    request.add_argument("package")
+    request.add_argument("--publisher", required=True)
+
+    install = commands.add_parser("install-application")
+    install.add_argument("package")
+    install.add_argument("--publisher", required=True)
 
     provision = commands.add_parser("provision-application")
     provision.add_argument("application")
@@ -360,7 +388,51 @@ def main():
 
     args = parser.parse_args()
 
+    if (
+        args.graphical_consent
+        and args.command != "review-installation-request"
+    ):
+        parser.error(
+            "--graphical-consent requires review-installation-request"
+        )
+
     try:
+        if args.command == "installation-requests":
+            print(json.dumps(pending_requests(args.all), indent=2))
+            return 0
+
+        if args.command in (
+            "review-installation-request",
+            "deny-installation-request",
+        ):
+            decision = (
+                "review"
+                if args.command == "review-installation-request"
+                else "deny"
+            )
+
+            result = review_request(args.request, decision, **({"graphical_consent": True} if args.graphical_consent else {}))
+            print(json.dumps(result, indent=2))
+
+            return 1 if result["state"] == "failed" else 0
+
+        if args.command == "request-installation":
+            assert_user_session()
+            print(json.dumps(
+                request_installation(
+                    args.package,
+                    args.publisher,
+                ),
+                indent=2,
+            ))
+            return 0
+
+        if args.command == "install-application":
+            return install_application(
+                args.package,
+                args.publisher,
+            )
+
         if args.command == "applications":
             print(json.dumps(
                 discover_applications(), indent=2

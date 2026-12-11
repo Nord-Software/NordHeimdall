@@ -55,6 +55,9 @@ with tarfile.open(destination, "x", format=tarfile.USTAR_FORMAT) as archive:
 
     for filename in (
         "heimdall.py",
+        "system_installation.py",
+        "installation_requests.py",
+        "request_review.py",
         "release_manifest.py",
         "staging.py",
         "native_artifact.py",
@@ -63,6 +66,17 @@ with tarfile.open(destination, "x", format=tarfile.USTAR_FORMAT) as archive:
             archive,
             f"payload/{service}/{filename}",
             (ROOT / filename).read_bytes(),
+            0o644,
+        )
+
+    for unit in (
+        "nord-heimdall-install.socket",
+        "nord-heimdall-install@.service",
+    ):
+        add_file(
+            archive,
+            f"payload/usr/lib/systemd/system/{unit}",
+            (ROOT / "distribution/systemd" / unit).read_bytes(),
             0o644,
         )
 
