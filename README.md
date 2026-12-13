@@ -26,14 +26,28 @@ without requiring reinstallation from an ISO.
 
 ## Current prototype
 
-The initial implementation provides read-only system inventory
-and local candidate update planning.
+The inventory and planning commands read system metadata and treat
+candidate update manifests as untrusted planning inputs. Existing
+Debian package metadata remains a transitional inventory source.
 
-It queries existing Debian package metadata as a transitional
-inventory backend. It does not invoke APT, install packages,
-modify the system or authorize an update.
+### Native application requests
 
-Candidate manifests are untrusted planning inputs.
+A desktop account with request access can queue a package from the
+protected Thor inbox.
+
+    heimdall request-installation editor.npkg --publisher nord-software
+
+The isolated NordOS launcher starts a reviewer with the desktop UID
+and an inherited compositor channel. Heimdall claims only requests
+for that UID, then releases the queue lock before Thor opens a prompt.
+The request by itself confers no installation authority.
+
+After Thor confirms publication, Heimdall invokes the User API as the
+desktop account, with no supplementary groups or authorization channel.
+A published request with `userProvisioned` set to false can be retried
+from that account with `heimdall provision-application APPLICATION_ID`.
+Use the verified application ID returned by Thor. The retry leaves the
+system package and publication in place.
 
 ## Development
 

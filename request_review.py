@@ -3,7 +3,11 @@
 import fcntl
 import json
 import os
+import pwd
 import re
+import select
+import socket
+import subprocess
 import sys
 import tempfile
 
@@ -12,11 +16,18 @@ from contextlib import contextmanager
 from installation_requests import (
     QUEUE,
     RequestError,
+    pending_requests,
+    peer_identity,
     validate_queue,
     validate_request,
 )
 
-from system_installation import install_application
+from system_installation import (
+    IDENTIFIER,
+    install_application,
+    install_for_session,
+    provision_for_session,
+)
 
 
 REQUEST_ID = re.compile(r"[a-f0-9]{32}")
@@ -66,7 +77,9 @@ def write_record(path, record):
             os.unlink(temporary)
 
 
-def resolve_request(queue, identifier, decision, installer, *, expected_uid=None):
+def resolve_request(
+    queue, identifier, decision, installer, *, expected_uid=None, provision=None
+):
     if (
         not isinstance(identifier, str)
         or not REQUEST_ID.fullmatch(identifier)
@@ -128,6 +141,18 @@ def resolve_request(queue, identifier, decision, installer, *, expected_uid=None
             record["publisher"],
         )
 
+        if provision is not None:
+            if not isinstance(result, str) or not IDENTIFIER.fullmatch(result):
+                raise RequestError("Missing verified publication identity.")
+            # A verified publication remains published if User Space is
+            # unavailable. Never repeat a system transaction to retry a pointer.
+            record["application"] = result
+            try:
+                record["userProvisioned"] = provision(result) is True
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                record["userProvisioned"] = False
+            result = 0
+
         record["exitCode"] = result
 
         if type(result) is int and result == 0:
@@ -158,8 +183,6 @@ def review_request(identifier, decision, *, graphical_consent=False):
     expected_uid = None
 
     if graphical_consent:
-        import pwd
-
         if decision != "review":
             raise RequestError("Graphical consent requires review.")
 
@@ -171,6 +194,72 @@ def review_request(identifier, decision, *, graphical_consent=False):
             file=sys.stderr,
         )
 
-        return (install_application(package, publisher, graphical_consent=True) if graphical_consent else install_application(package, publisher))
+        if graphical_consent:
+            return install_application(package, publisher, graphical_consent=True)
+        return install_application(package, publisher)
 
     return resolve_request(QUEUE, identifier, decision, review, expected_uid=expected_uid)
+
+
+def review_session_request(identifier, account, channel):
+    if os.geteuid() != 0 or account.pw_uid <= 0:
+        raise RequestError("Invalid installation session.")
+
+    def install(package, publisher):
+        return install_for_session(package, publisher, account, channel)
+
+    return resolve_request(
+        QUEUE, identifier, "review", install,
+        expected_uid=account.pw_uid,
+        provision=lambda app: provision_for_session(account, app),
+    )
+
+
+def review_session(uid, descriptor):
+    """Serve only the desktop selected by the isolated session launcher."""
+    if os.geteuid() != 0 or uid <= 0 or descriptor < 3:
+        raise RequestError("Invalid installation session.")
+    try:
+        account = pwd.getpwuid(uid)
+    except (KeyError, OverflowError) as error:
+        raise RequestError("Unknown installation session.") from error
+
+    with socket.socket(fileno=descriptor) as channel:
+        channel.set_inheritable(False)
+        if (
+            channel.family != socket.AF_UNIX
+            or channel.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE) != socket.SOCK_SEQPACKET
+            or channel.getsockname() or channel.getpeername()
+            or peer_identity(channel)[1] != 0
+        ):
+            raise RequestError("Invalid authorization channel.")
+
+        # Only Thor may receive replies, synchronously during a review.
+        # Readability while idle means a disconnect or an unsolicited packet.
+        last_scan = None
+        while not select.select([channel], [], [], 1)[0]:
+            # Enqueue and status changes both atomically replace directory
+            # entries. Avoid re-reading every completed transaction while idle.
+            revision = QUEUE.stat().st_mtime_ns
+            if revision == last_scan:
+                continue
+            pending = next((
+                record for record in pending_requests()
+                if record["uid"] == uid and record["state"] == "pending"
+            ), None)
+            if pending is None:
+                last_scan = revision
+                continue
+            if pwd.getpwuid(uid) != account:
+                raise RequestError("Installation session identity changed.")
+            try:
+                result = review_session_request(pending["request"], account, channel)
+            except RequestError:
+                # Another reviewer may have obtained the queue lock first.
+                continue
+            print(
+                f"Installation {result['request']} {result['state']} "
+                f"provisioned={result.get('userProvisioned', False)}",
+                flush=True,
+            )
+    return 1

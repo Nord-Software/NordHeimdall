@@ -12,7 +12,7 @@ from pathlib import Path
 from release_manifest import verify_release
 from staging import stage_release
 from system_installation import install_application
-from request_review import review_request
+from request_review import review_request, review_session
 from installation_requests import (
     pending_requests,
     request_installation,
@@ -353,6 +353,10 @@ def main():
     requests = commands.add_parser("installation-requests")
     requests.add_argument("--all", action="store_true")
 
+    session = commands.add_parser("review-session-installations")
+    session.add_argument("uid", type=int)
+    session.add_argument("descriptor", type=int)
+
     review = commands.add_parser("review-installation-request")
     review.add_argument("request")
 
@@ -397,6 +401,9 @@ def main():
         )
 
     try:
+        if args.command == "review-session-installations":
+            return review_session(args.uid, args.descriptor)
+
         if args.command == "installation-requests":
             print(json.dumps(pending_requests(args.all), indent=2))
             return 0
