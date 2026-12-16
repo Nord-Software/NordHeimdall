@@ -11,7 +11,10 @@ from pathlib import Path
 
 from release_manifest import verify_release
 from staging import stage_release
-from system_installation import install_application
+from system_installation import (
+    install_application,
+    remove_application,
+)
 from request_review import review_request, review_session
 from installation_requests import (
     pending_requests,
@@ -213,7 +216,8 @@ def user_api_request(operation, application=None):
 
     if operation not in (
         "applications.discover",
-        "applications.provision"
+        "applications.provision",
+        "applications.unprovision"
     ):
         raise ValueError("Unsupported application operation.")
 
@@ -222,7 +226,10 @@ def user_api_request(operation, application=None):
         "operation": operation,
     }
 
-    if operation == "applications.provision":
+    if operation in (
+        "applications.provision",
+        "applications.unprovision",
+    ):
         if (
             not isinstance(application, str)
             or not APPLICATION_IDENTIFIER.fullmatch(application)
@@ -337,6 +344,26 @@ def provision_application(application):
     return result
 
 
+def unprovision_application(application):
+    """Remove an uninstalled application's User Space pointers."""
+
+    result = user_api_request(
+        "applications.unprovision",
+        application,
+    )
+
+    if (
+        not isinstance(result, dict)
+        or result.get("application") != application
+        or result.get("status") != "unprovisioned"
+        or type(result.get("removed")) is not int
+        or result["removed"] < 0
+    ):
+        raise ValueError("Invalid deprovisioning result.")
+
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(prog="heimdall")
     parser.add_argument("--version", action="version", version=VERSION)
@@ -373,6 +400,14 @@ def main():
 
     provision = commands.add_parser("provision-application")
     provision.add_argument("application")
+
+    remove = commands.add_parser("remove-application")
+    remove.add_argument("package")
+    remove.add_argument("version")
+    remove.add_argument("--user", required=True)
+
+    unprovision = commands.add_parser("unprovision-application")
+    unprovision.add_argument("application")
 
     plan = commands.add_parser("plan")
     plan.add_argument("composition", type=Path)
@@ -450,6 +485,24 @@ def main():
             print(json.dumps(
                 provision_application(args.application),
                 indent=2
+            ))
+            return 0
+
+        if args.command == "remove-application":
+            result = remove_application(
+                args.package,
+                args.version,
+                args.user,
+            )
+
+            print(json.dumps(result, indent=2))
+
+            return 0 if result["userUnprovisioned"] else 1
+
+        if args.command == "unprovision-application":
+            print(json.dumps(
+                unprovision_application(args.application),
+                indent=2,
             ))
             return 0
 
