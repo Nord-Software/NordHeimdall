@@ -18,8 +18,9 @@ without requiring reinstallation from an ISO.
 
 - [x] System inventory and update planning.
 - [x] Versioned development release manifests.
-- [ ] Authenticated update discovery and artifact verification.
-- [ ] Transactional update staging.
+- [x] Local signed release and artifact verification.
+- [x] Maintenance package staging in an isolated directory.
+- [ ] Production update discovery and trusted release delivery.
 - [ ] System activation and recovery.
 - [ ] Nord Settings integration.
 - [ ] Shared deployment infrastructure with Nord Installer.
@@ -48,6 +49,19 @@ A published request with `userProvisioned` set to false can be retried
 from that account with `heimdall provision-application APPLICATION_ID`.
 Use the verified application ID returned by Thor. The retry leaves the
 system package and publication in place.
+
+### Installed application lifecycle
+
+In the NordOS development VM, Heimdall lists installed applications,
+coordinates authorized installation and publication through Thor,
+and manages user registration through the User API. It also provides
+protected removal and separate user unprovisioning. See the
+[Nord Write lifecycle](https://github.com/serjykalstryke/NordOS/blob/main/implementations/nordos-independent/tests/write-lifecycle.md) and
+[Nord Software lifecycle](https://github.com/serjykalstryke/NordOS/blob/main/implementations/nordos-independent/tests/software-lifecycle.md) tests.
+
+These application workflows do not enable production system updates.
+The release commands verify and stage local inputs; activation and
+rollback for OS updates remain experimental.
 
 ## Development
 
