@@ -1,6 +1,7 @@
 """Administrative installation request lifecycle."""
 
 import fcntl
+import grp
 import json
 import os
 import pwd
@@ -78,7 +79,7 @@ def write_record(path, record):
 
 
 def resolve_request(
-    queue, identifier, decision, installer, *, expected_uid=None, provision=None
+    queue, identifier, decision, installer, *, expected_uid=None, provision=None, reviewer_uid=None
 ):
     if (
         not isinstance(identifier, str)
@@ -127,6 +128,9 @@ def resolve_request(
             write_record(path, record)
             return record
 
+        if reviewer_uid is not None:
+            # Audit the account selected for PAM even if approval is declined.
+            record["reviewerUid"] = reviewer_uid
         record["state"] = "processing"
         record["installationAuthorized"] = None
 
@@ -201,26 +205,63 @@ def review_request(identifier, decision, *, graphical_consent=False):
     return resolve_request(QUEUE, identifier, decision, review, expected_uid=expected_uid)
 
 
-def review_session_request(identifier, account, channel):
+def check_roles(account, administrator):
+    """The trusted launcher supplies both identities. The queue supplies neither role."""
+    try:
+        request = grp.getgrnam("nord-app-request").gr_gid
+        admin = grp.getgrnam("nord-admin").gr_gid
+        groups = os.getgrouplist(account.pw_name, account.pw_gid)
+        if (min(account.pw_uid, account.pw_gid, administrator.pw_uid, administrator.pw_gid,
+                admin, request) <= 0 or account.pw_uid == administrator.pw_uid
+                or account.pw_name == administrator.pw_name
+                or pwd.getpwuid(account.pw_uid) != account
+                or pwd.getpwnam(account.pw_name) != account
+                or pwd.getpwuid(administrator.pw_uid) != administrator
+                or pwd.getpwnam(administrator.pw_name) != administrator
+                or request not in groups or admin in groups
+                or admin not in os.getgrouplist(administrator.pw_name, administrator.pw_gid)):
+            raise RequestError("Invalid requester or administrator.")
+    except (KeyError, OverflowError) as error:
+        raise RequestError("Installation identity unavailable.") from error
+
+
+def review_session_request(identifier, account, channel, *, administrator=None):
     if os.geteuid() != 0 or account.pw_uid <= 0:
         raise RequestError("Invalid installation session.")
 
     def install(package, publisher):
+        if administrator is not None:
+            check_roles(account, administrator)
+            # Thor uses this UID only to select and revalidate the PAM account.
+            return install_for_session(package, publisher, administrator, channel)
         return install_for_session(package, publisher, account, channel)
+
+    def provision(app):
+        if administrator is not None:
+            check_roles(account, administrator)
+        return provision_for_session(account, app)
 
     return resolve_request(
         QUEUE, identifier, "review", install,
         expected_uid=account.pw_uid,
-        provision=lambda app: provision_for_session(account, app),
+        reviewer_uid=administrator.pw_uid if administrator is not None else None,
+        provision=provision,
     )
 
 
-def review_session(uid, descriptor):
+def review_session(uid, descriptor, *, request_id=None, administrator_uid=None):
     """Serve only the desktop selected by the isolated session launcher."""
     if os.geteuid() != 0 or uid <= 0 or descriptor < 3:
         raise RequestError("Invalid installation session.")
+    if request_id is not None or administrator_uid is not None:
+        if (not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id)
+                or type(administrator_uid) is not int or administrator_uid <= 0):
+            raise RequestError("Separate authorization requires one request and an administrator.")
     try:
         account = pwd.getpwuid(uid)
+        if request_id is not None:
+            administrator = pwd.getpwuid(administrator_uid)
+            check_roles(account, administrator)
     except (KeyError, OverflowError) as error:
         raise RequestError("Unknown installation session.") from error
 
@@ -233,6 +274,11 @@ def review_session(uid, descriptor):
             or peer_identity(channel)[1] != 0
         ):
             raise RequestError("Invalid authorization channel.")
+
+        if request_id is not None:
+            # Never scan for other work on a delegated channel.
+            result = review_session_request(request_id, account, channel, administrator=administrator)
+            return 0 if result["state"] == "published" and result.get("userProvisioned") is True else 1
 
         # Only Thor may receive replies, synchronously during a review.
         # Readability while idle means a disconnect or an unsolicited packet.

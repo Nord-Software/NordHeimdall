@@ -112,8 +112,13 @@ def install_native_application(
     if (
         application["type"] != "application"
         or len(application["applications"]) != 1
-        or application["dependencies"]
-        or application["architecture"] != "x86_64"
+        or architecture != "x86_64"
+        or application["architecture"] != architecture
+        or any(
+            entry["type"] != "library"
+            or entry["architecture"] != architecture
+            for entry in staged["plan"]["packages"] if entry != application
+        )
     ):
         raise ApplicationInstallationError(
             "Unsupported native application publication."
@@ -153,6 +158,7 @@ def install_native_application(
             root["architecture"],
             trust_policy,
             approve=approve_publication,
+            dependency_commit=committed if application["dependencies"] else None,
         )
 
     except Exception as error:

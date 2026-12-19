@@ -383,6 +383,8 @@ def main():
     session = commands.add_parser("review-session-installations")
     session.add_argument("uid", type=int)
     session.add_argument("descriptor", type=int)
+    session.add_argument("--request-id", help="Review only this request from the desktop user")
+    session.add_argument("--administrator-uid", type=int, help="PAM account selected by the system launcher")
 
     review = commands.add_parser("review-installation-request")
     review.add_argument("request")
@@ -437,7 +439,8 @@ def main():
 
     try:
         if args.command == "review-session-installations":
-            return review_session(args.uid, args.descriptor)
+            return review_session(args.uid, args.descriptor, request_id=args.request_id,
+                                  administrator_uid=args.administrator_uid)
 
         if args.command == "installation-requests":
             print(json.dumps(pending_requests(args.all), indent=2))
