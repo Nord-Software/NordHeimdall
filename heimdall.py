@@ -53,6 +53,7 @@ TRACKED_PACKAGES = {
     "cutefish-app-center",
     "xdg-desktop-portal-cutefish",
     "nord-heimdall",
+    "nord-thor",
     "nord-desktop-native",
     "nord-installer",
     "nord-toolkit-sdk",
