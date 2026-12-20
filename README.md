@@ -1,5 +1,7 @@
 # Heimdall: The Nord System Maintenance Service
 
+See [Current project state](docs/PROJECT-STATE.md) for the capabilities, supported builds, and limits of this repository.
+
 Heimdall maintains the integrity, compatibility and continuity
 of NordOS.
 
