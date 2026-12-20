@@ -1,5 +1,11 @@
 # Experimental Generation Deployment
 
+**Scope.** This page describes Heimdall's sandboxed system-generation
+experiment. It is not the current Forge VM workflow or a production
+OS updater. See the [independent desktop and foundation guide](https://github.com/serjykalstryke/NordOS/blob/main/docs/DEVELOPMENT.md)
+for developer VM provisioning, and the [architecture specification](https://github.com/serjykalstryke/NordOS/blob/main/docs/architecture/HEIMDALL.md)
+for the planned maintenance lifecycle.
+
 Heimdall provides an unprivileged experimental deployment
 backend operating exclusively in a temporary sandbox.
 
