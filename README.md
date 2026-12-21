@@ -58,8 +58,8 @@ In the NordOS development VM, Heimdall lists installed applications,
 coordinates authorized installation and publication through Thor,
 and manages user registration through the User API. It also provides
 protected removal and separate user unprovisioning. See the
-[Nord Write lifecycle](https://github.com/serjykalstryke/NordOS/blob/main/implementations/nordos-independent/tests/write-lifecycle.md) and
-[Nord Software lifecycle](https://github.com/serjykalstryke/NordOS/blob/main/implementations/nordos-independent/tests/software-lifecycle.md) tests.
+[Nord Write lifecycle](https://github.com/Nord-Software/NordOS/blob/main/implementations/nordos-independent/tests/write-lifecycle.md) and
+[Nord Software lifecycle](https://github.com/Nord-Software/NordOS/blob/main/implementations/nordos-independent/tests/software-lifecycle.md) tests.
 
 These application workflows do not enable production system updates.
 The release commands verify and stage local inputs; activation and
@@ -73,7 +73,7 @@ rollback for OS updates remain experimental.
 
 ## Architecture
 
-See the [Heimdall architecture specification](https://github.com/serjykalstryke/NordOS/blob/main/docs/architecture/HEIMDALL.md).
+See the [Heimdall architecture specification](https://github.com/Nord-Software/NordOS/blob/main/docs/architecture/HEIMDALL.md).
 
 The implementation must preserve User Space, native runtime
 independence and compatibility subsystem boundaries.
